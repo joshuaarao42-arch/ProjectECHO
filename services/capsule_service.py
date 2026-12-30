@@ -54,6 +54,17 @@ DAILY_QUESTIONS: tuple[str, ...] = (
 )
 
 
+# Used only to recognise samples loaded before their ids were recorded.
+DEMO_TITLES = frozenset({
+    "First week at the new desk",
+    "Dear me, a few months from now",
+    "Finished the first big project",
+    "Open when the weather turns",
+    "Where I want to be next year",
+    "A quiet Sunday",
+})
+
+
 class CapsuleLockedError(Exception):
     """Raised when someone tries to open a capsule before its unlock time."""
 
@@ -274,23 +285,33 @@ class CapsuleService:
             (-2, 0, "Memory", "A quiet Sunday",
              "Fictional sample memory. Rain on the window, music on low, nowhere to be.", ["memory"]),
         ]
-        added = 0
+        demo_ids: list[str] = []
         for created_off, unlock_off, category, title, body, tags in samples:
             created = now + timedelta(days=created_off)
             unlock = now + timedelta(days=unlock_off, minutes=2 if unlock_off == 0 else 0)
             clean = {"title": title, "body": body, "category": category,
                      "tags": tags + ["demo"], "unlock_at": unlock}
-            self._store(clean, created, opened_at=created + timedelta(days=1) if unlock_off < -250 else None)
-            added += 1
+            summary = self._store(clean, created, opened_at=created + timedelta(days=1) if unlock_off < -250 else None)
+            demo_ids.append(summary.uuid)
+        self._db.set_setting("demo_ids", json.dumps(demo_ids))
         self._db.set_setting("demo_loaded", "1")
-        return added
+        return len(demo_ids)
 
     def remove_demo_data(self) -> int:
+        """Delete only the sample capsules, never the user's own "demo"-tagged ones."""
+        saved = self._db.get_setting("demo_ids")
+        demo_ids = set(json.loads(saved)) if saved else None
         removed = 0
         for row in self._db.list_capsules():
-            if "demo" in self._summary(row).tags:
+            if demo_ids is not None:
+                is_demo = row.uuid in demo_ids
+            else:
+                summary = self._summary(row)
+                is_demo = "demo" in summary.tags and summary.title in DEMO_TITLES
+            if is_demo:
                 self.delete_capsule(row.id)
                 removed += 1
+        self._db.set_setting("demo_ids", "[]")
         self._db.set_setting("demo_loaded", "0")
         return removed
 

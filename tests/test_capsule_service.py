@@ -180,6 +180,18 @@ class DemoDataTests(unittest.TestCase):
         self.assertEqual(v.capsules.remove_demo_data(), 6)
         self.assertEqual(v.capsules.list_capsules(), [])
 
+    def test_removing_demo_data_keeps_the_users_own_capsules(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                v = Vault()
+                mine = v.make(title="My real letter", tags="demo")
+                v.capsules.load_demo_data()
+                if legacy:  # loaded by a version that did not record ids
+                    v.db.set_setting("demo_ids", "")
+                self.assertEqual(v.capsules.remove_demo_data(), 6)
+                self.assertEqual([s.uuid for s in v.capsules.list_capsules()], [mine.uuid])
+                self.assertEqual(v.capsules.load_demo_data(), 6)
+
 
 if __name__ == "__main__":
     unittest.main()
